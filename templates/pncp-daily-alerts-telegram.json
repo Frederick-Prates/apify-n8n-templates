@@ -1,0 +1,118 @@
+{
+  "name": "Alertas Diários de Licitações PNCP (Lei 14.133) -> Telegram / Slack / WhatsApp",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * 1-5"
+            }
+          ]
+        }
+      },
+      "id": "b1c2d3e4-0001-4000-8000-000000000001",
+      "name": "Dias Úteis às 08h (BRT)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/kanavra~pncp-brazil-tenders/run-sync-get-dataset-items?memory=256&timeout=120",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer YOUR_APIFY_TOKEN"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"mode\": \"open_proposals\",\n  \"states\": [\"SP\", \"MG\", \"DF\"],\n  \"keywords\": [\"software\", \"nuvem\", \"computador\", \"energia solar\"],\n  \"excludeKeywords\": [\"limpeza\", \"obras\"],\n  \"minValueBrl\": 50000,\n  \"maxItems\": 30,\n  \"maxPagesPerQuery\": 15,\n  \"onlyNew\": true,\n  \"stateStoreName\": \"n8n-pncp-alerts-state\"\n}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "b1c2d3e4-0002-4000-8000-000000000002",
+      "name": "Buscar Novos Editais PNCP (Apify Rust)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Formata cada nova licitação encontrada em uma mensagem limpa pronta para Telegram / WhatsApp / Slack\nconst out = [];\nfor (const item of $input.all()) {\n  const t = item.json;\n  if (!t || !t.pncpControlId) continue;\n  const valor = typeof t.estimatedValueBrl === 'number'\n    ? t.estimatedValueBrl.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })\n    : 'Não informado';\n  const kws = Array.isArray(t.matchedKeywords) && t.matchedKeywords.length\n    ? t.matchedKeywords.join(', ')\n    : '-';\n  const resumo = (t.objectSummary || '').slice(0, 350);\n\n  const text = [\n    `🏛️ *NOVA LICITAÇÃO PNCP* (${t.deltaStatus?.toUpperCase() || 'NEW'})`,\n    `📍 *Local:* ${t.city || '-'} / ${t.state || '-'} (${t.sphere || '-'})`,\n    `🏢 *Órgão:* ${t.buyerName || '-'}`,\n    `💰 *Valor Estimado:* ${valor}`,\n    `📋 *Modalidade:* ${t.modalityName || '-'}`,\n    `⏰ *Encerramento:* ${t.proposalClosesAt || '-'}`,\n    `🔎 *Keywords:* ${kws}`,\n    `📝 *Objeto:* ${resumo}`,\n    `🔗 *Edital Oficial:* ${t.pncpUrl || t.sourceSystemUrl || '-'}`\n  ].join('\\n');\n\n  out.push({ json: { ...t, formattedMessage: text } });\n}\nreturn out;"
+      },
+      "id": "b1c2d3e4-0003-4000-8000-000000000003",
+      "name": "Formatar Alerta de Edital",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [760, 300]
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "={{ $json.formattedMessage }}",
+        "additionalFields": {
+          "parse_mode": "Markdown",
+          "disable_web_page_preview": true
+        }
+      },
+      "id": "b1c2d3e4-0004-4000-8000-000000000004",
+      "name": "Enviar Alerta no Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1040, 300]
+    }
+  ],
+  "connections": {
+    "Dias Úteis às 08h (BRT)": {
+      "main": [
+        [
+          {
+            "node": "Buscar Novos Editais PNCP (Apify Rust)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar Novos Editais PNCP (Apify Rust)": {
+      "main": [
+        [
+          {
+            "node": "Formatar Alerta de Edital",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Formatar Alerta de Edital": {
+      "main": [
+        [
+          {
+            "node": "Enviar Alerta no Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
