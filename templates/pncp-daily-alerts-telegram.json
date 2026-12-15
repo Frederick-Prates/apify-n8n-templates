@@ -1,6 +1,44 @@
 {
-  "name": "Alertas Diários de Licitações PNCP (Lei 14.133) -> Telegram / Slack / WhatsApp",
+  "name": "Daily Brazil Public Tenders Alerts (PNCP Lei 14.133 -> Telegram / Slack)",
   "nodes": [
+    {
+      "parameters": {
+        "content": "## Daily Brazil Public Tenders Alerts (PNCP — Lei 14.133)\n\n### How it works\nAutomatically monitors Brazil's official **PNCP (Portal Nacional de Contratações Públicas)** REST API every weekday morning and sends formatted alerts for **brand-new or amended** tenders.\n1. **Weekdays at 08:00 BRT** triggers the workflow Monday–Friday.\n2. **Fetch New PNCP Tenders (Apify Rust)** queries `/contratacoes/proposta`, applies accent-insensitive Portuguese keyword & BRL value filters, and deduplicates against previously seen `numeroControlePNCP` IDs (`onlyNew: true`).\n3. **Format Tender Alert Message** & **Send Tender Alert to Telegram** deliver clickable official notice links (`pncp.gov.br/app/editais/...`).\n\n### Setup\n1. Create a free Apify account ($5/mo free credits) and copy your Personal API Token.\n2. In n8n, create a **Header Auth** credential: **Name** = `Authorization`, **Value** = `Bearer YOUR_APIFY_TOKEN`, and attach it to the HTTP Request node.\n3. Add your Telegram Bot credential and replace `REPLACE_WITH_YOUR_TELEGRAM_CHAT_ID` on the Telegram node.\n\n### Customization\n- Edit `states`, `keywords`, `excludeKeywords`, and `minValueBrl` in the HTTP Request JSON body.\n- Actor page: https://apify.com/kanavra/pncp-brazil-tenders",
+        "height": 560,
+        "width": 420
+      },
+      "id": "b1c2d3e4-0000-4000-8000-000000000010",
+      "name": "Sticky Note — Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-260, 120]
+    },
+    {
+      "parameters": {
+        "content": "## 1. Weekday Trigger & PNCP Delta Query\nRuns Monday–Friday at 08:00 BRT and returns only unseen or newly updated tenders matching your keywords and BRL budget.",
+        "height": 360,
+        "width": 520,
+        "color": 5
+      },
+      "id": "b1c2d3e4-0000-4000-8000-000000000011",
+      "name": "Sticky Note — Fetch Stage",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [200, 140]
+    },
+    {
+      "parameters": {
+        "content": "## 2. Format BRL Alert & Deliver\nFormats each tender into a clean Markdown alert with BRL currency, deadline, matched keywords, and direct official PNCP URL.",
+        "height": 360,
+        "width": 540,
+        "color": 4
+      },
+      "id": "b1c2d3e4-0000-4000-8000-000000000012",
+      "name": "Sticky Note — Delivery Stage",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [760, 140]
+    },
     {
       "parameters": {
         "rule": {
@@ -13,22 +51,20 @@
         }
       },
       "id": "b1c2d3e4-0001-4000-8000-000000000001",
-      "name": "Dias Úteis às 08h (BRT)",
+      "name": "Weekdays at 08:00 BRT",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
-      "position": [220, 300]
+      "position": [260, 320]
     },
     {
       "parameters": {
         "method": "POST",
         "url": "https://api.apify.com/v2/acts/kanavra~pncp-brazil-tenders/run-sync-get-dataset-items?memory=256&timeout=120",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            {
-              "name": "Authorization",
-              "value": "Bearer YOUR_APIFY_TOKEN"
-            },
             {
               "name": "Content-Type",
               "value": "application/json"
@@ -43,24 +79,24 @@
         }
       },
       "id": "b1c2d3e4-0002-4000-8000-000000000002",
-      "name": "Buscar Novos Editais PNCP (Apify Rust)",
+      "name": "Fetch New PNCP Tenders (Apify Rust)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [480, 300]
+      "position": [520, 320]
     },
     {
       "parameters": {
-        "jsCode": "// Formata cada nova licitação encontrada em uma mensagem limpa pronta para Telegram / WhatsApp / Slack\nconst out = [];\nfor (const item of $input.all()) {\n  const t = item.json;\n  if (!t || !t.pncpControlId) continue;\n  const valor = typeof t.estimatedValueBrl === 'number'\n    ? t.estimatedValueBrl.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })\n    : 'Não informado';\n  const kws = Array.isArray(t.matchedKeywords) && t.matchedKeywords.length\n    ? t.matchedKeywords.join(', ')\n    : '-';\n  const resumo = (t.objectSummary || '').slice(0, 350);\n\n  const text = [\n    `🏛️ *NOVA LICITAÇÃO PNCP* (${t.deltaStatus?.toUpperCase() || 'NEW'})`,\n    `📍 *Local:* ${t.city || '-'} / ${t.state || '-'} (${t.sphere || '-'})`,\n    `🏢 *Órgão:* ${t.buyerName || '-'}`,\n    `💰 *Valor Estimado:* ${valor}`,\n    `📋 *Modalidade:* ${t.modalityName || '-'}`,\n    `⏰ *Encerramento:* ${t.proposalClosesAt || '-'}`,\n    `🔎 *Keywords:* ${kws}`,\n    `📝 *Objeto:* ${resumo}`,\n    `🔗 *Edital Oficial:* ${t.pncpUrl || t.sourceSystemUrl || '-'}`\n  ].join('\\n');\n\n  out.push({ json: { ...t, formattedMessage: text } });\n}\nreturn out;"
+        "jsCode": "// Format each matched PNCP tender into a clean Markdown alert for Telegram / WhatsApp / Slack\nconst out = [];\nfor (const item of $input.all()) {\n  const t = item.json;\n  if (!t || !t.pncpControlId) continue;\n  const valor = typeof t.estimatedValueBrl === 'number'\n    ? t.estimatedValueBrl.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })\n    : 'Não informado';\n  const kws = Array.isArray(t.matchedKeywords) && t.matchedKeywords.length\n    ? t.matchedKeywords.join(', ')\n    : '-';\n  const resumo = (t.objectSummary || '').slice(0, 350);\n\n  const text = [\n    `🏛️ *NOVA LICITAÇÃO PNCP* (${t.deltaStatus?.toUpperCase() || 'NEW'})`,\n    `📍 *Local:* ${t.city || '-'} / ${t.state || '-'} (${t.sphere || '-'})`,\n    `🏢 *Órgão:* ${t.buyerName || '-'}`,\n    `💰 *Valor Estimado:* ${valor}`,\n    `📋 *Modalidade:* ${t.modalityName || '-'}`,\n    `⏰ *Encerramento:* ${t.proposalClosesAt || '-'}`,\n    `🔎 *Keywords:* ${kws}`,\n    `📝 *Objeto:* ${resumo}`,\n    `🔗 *Edital Oficial:* ${t.pncpUrl || t.sourceSystemUrl || '-'}`\n  ].join('\\n');\n\n  out.push({ json: { ...t, formattedMessage: text } });\n}\nreturn out;"
       },
       "id": "b1c2d3e4-0003-4000-8000-000000000003",
-      "name": "Formatar Alerta de Edital",
+      "name": "Format Tender Alert Message",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [760, 300]
+      "position": [820, 320]
     },
     {
       "parameters": {
-        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "chatId": "REPLACE_WITH_YOUR_TELEGRAM_CHAT_ID",
         "text": "={{ $json.formattedMessage }}",
         "additionalFields": {
           "parse_mode": "Markdown",
@@ -68,40 +104,40 @@
         }
       },
       "id": "b1c2d3e4-0004-4000-8000-000000000004",
-      "name": "Enviar Alerta no Telegram",
+      "name": "Send Tender Alert to Telegram",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
-      "position": [1040, 300]
+      "position": [1080, 320]
     }
   ],
   "connections": {
-    "Dias Úteis às 08h (BRT)": {
+    "Weekdays at 08:00 BRT": {
       "main": [
         [
           {
-            "node": "Buscar Novos Editais PNCP (Apify Rust)",
+            "node": "Fetch New PNCP Tenders (Apify Rust)",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Buscar Novos Editais PNCP (Apify Rust)": {
+    "Fetch New PNCP Tenders (Apify Rust)": {
       "main": [
         [
           {
-            "node": "Formatar Alerta de Edital",
+            "node": "Format Tender Alert Message",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Formatar Alerta de Edital": {
+    "Format Tender Alert Message": {
       "main": [
         [
           {
-            "node": "Enviar Alerta no Telegram",
+            "node": "Send Tender Alert to Telegram",
             "type": "main",
             "index": 0
           }

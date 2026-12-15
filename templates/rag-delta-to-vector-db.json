@@ -3,6 +3,44 @@
   "nodes": [
     {
       "parameters": {
+        "content": "## Daily RAG Delta Sync (HTTP 304 + Semantic SHA-256)\n\n### How it works\nThis workflow keeps your RAG vector database (Pinecone, Qdrant, Supabase pgvector, Weaviate) in sync with any documentation or marketing website without re-scraping unchanged pages.\n1. **Daily Schedule Trigger** runs every 24 hours.\n2. **Run RAG Delta Crawler (Apify Rust)** checks your sitemap using `If-None-Match` (`ETag`), `If-Modified-Since` (`HTTP 304`), and semantic Markdown SHA-256 hashes.\n3. **Is Deleted URL?** routes `404`/removed pages to a vector DB delete payload, and flattens `new`/`modified` pages into heading-aware chunks ready for embeddings.\n\n### Setup\n1. Create a free Apify account ($5/mo free credits) and copy your Personal API Token.\n2. In n8n, create a **Header Auth** credential: **Name** = `Authorization`, **Value** = `Bearer YOUR_APIFY_TOKEN`, and attach it to the HTTP Request node.\n3. Replace `https://docs.example.com` and `/docs/` in the JSON body with your target website, then connect your Vector DB upsert/delete nodes at the end.\n\n### Customization\n- Adjust `chunkSizeChars` (`1500`) and `chunkOverlapChars` (`150`) to match your embedding model.\n- Actor page: https://apify.com/kanavra/rag-delta-crawler",
+        "height": 560,
+        "width": 420
+      },
+      "id": "a1b2c3d4-0000-4000-8000-000000000010",
+      "name": "Sticky Note — Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-260, 120]
+    },
+    {
+      "parameters": {
+        "content": "## 1. Schedule & Incremental Crawl (HTTP 304)\nRuns daily in 256 MB RAM on Apify Rust runtime and returns only `new`, `modified`, or `deleted` pages.",
+        "height": 360,
+        "width": 500,
+        "color": 5
+      },
+      "id": "a1b2c3d4-0000-4000-8000-000000000011",
+      "name": "Sticky Note — Crawl Stage",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [200, 140]
+    },
+    {
+      "parameters": {
+        "content": "## 2. Route Delta & Sync Vector DB\nSplits deleted/404 URLs (prune stale vectors) from new/modified pages (flattened heading-aware chunks ready for embeddings).",
+        "height": 480,
+        "width": 580,
+        "color": 4
+      },
+      "id": "a1b2c3d4-0000-4000-8000-000000000012",
+      "name": "Sticky Note — Routing Stage",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [740, 100]
+    },
+    {
+      "parameters": {
         "rule": {
           "interval": [
             {
@@ -16,19 +54,17 @@
       "name": "Daily Schedule Trigger",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
-      "position": [220, 300]
+      "position": [260, 320]
     },
     {
       "parameters": {
         "method": "POST",
         "url": "https://api.apify.com/v2/acts/kanavra~rag-delta-crawler/run-sync-get-dataset-items?memory=256&timeout=180",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            {
-              "name": "Authorization",
-              "value": "Bearer YOUR_APIFY_TOKEN"
-            },
             {
               "name": "Content-Type",
               "value": "application/json"
@@ -46,7 +82,7 @@
       "name": "Run RAG Delta Crawler (Apify Rust)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [480, 300]
+      "position": [520, 320]
     },
     {
       "parameters": {
@@ -74,7 +110,7 @@
       "name": "Is Deleted URL?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
-      "position": [740, 300]
+      "position": [800, 320]
     },
     {
       "parameters": {
@@ -84,7 +120,7 @@
       "name": "Prepare Chunks for Vector DB Upsert",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [1020, 420]
+      "position": [1080, 440]
     },
     {
       "parameters": {
@@ -94,7 +130,7 @@
       "name": "Prepare Stale URLs for Vector DB Delete",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [1020, 180]
+      "position": [1080, 200]
     }
   ],
   "connections": {
