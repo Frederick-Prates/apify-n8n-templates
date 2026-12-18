@@ -1,0 +1,208 @@
+{
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "name": "Daily RAG Delta Sync (HTTP 304 Sitemap Diff -> Vector DB Upsert & Delete)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Daily RAG Delta Sync (HTTP 304 Sitemap Diff -> Vector DB Upsert & Delete)\n\n### How it works\n\nThis workflow runs on a daily schedule to invoke an Apify-based RAG delta crawler that detects sitemap/page changes, including HTTP 304 unchanged content and deleted URLs. It then branches changed crawler output into delete records for stale URLs or upsert-ready RAG chunks for new and modified pages. The resulting prepared records are intended for downstream vector database pruning and embedding/upsert steps.\n\n### Setup steps\n\n- Configure the schedule trigger with the desired daily run time and timezone.\n- Add the required Apify API token or HTTP authentication for the Apify actor request.\n- Verify the Apify actor input includes the target sitemap or site configuration and returns fields that identify deleted versus new/modified URLs.\n- Connect the prepared delete and upsert outputs to your chosen vector database and embedding pipeline, such as Pinecone, Qdrant, or Supabase pgvector.\n\n### Customization\n\nAdjust the crawler actor input, deletion condition, chunking logic, metadata schema, and target vector database format to match your RAG indexing strategy.",
+        "width": 480,
+        "height": 816
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -352,
+        16
+      ],
+      "id": "8dc917ce-dafa-41f4-886e-aae04b9ed160",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "## Schedule and crawl\n\nStarts the workflow on a daily cadence and calls the Apify RAG delta crawler to retrieve detected sitemap and content changes.",
+        "width": 448,
+        "height": 320,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        208,
+        160
+      ],
+      "id": "86440dc2-6f2e-48bf-9638-9a7580d9eeee",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "content": "## Route vector changes\n\nChecks whether each crawler result represents a deleted URL, then prepares either stale URL deletion records or chunked upsert records for a vector database.",
+        "width": 480,
+        "height": 576,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        752,
+        16
+      ],
+      "id": "37c5b76a-34f8-48ad-9895-9540f6d400dc",
+      "name": "Sticky Note2"
+    },
+    {
+      "id": "a1b2c3d4-0001-4000-8000-000000000001",
+      "name": "Daily RAG Sync Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "position": [
+        260,
+        320
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 24
+            }
+          ]
+        }
+      },
+      "typeVersion": 1.2
+    },
+    {
+      "id": "a1b2c3d4-0002-4000-8000-000000000002",
+      "name": "Post RAG Delta Crawl",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        520,
+        320
+      ],
+      "parameters": {
+        "url": "https://api.apify.com/v2/acts/kanavra~rag-delta-crawler/run-sync-get-dataset-items?memory=256&timeout=180",
+        "method": "POST",
+        "options": {
+          "timeout": 180000
+        },
+        "jsonBody": "{\n  \"startUrls\": [{ \"url\": \"https://docs.example.com\" }],\n  \"discoverSitemaps\": true,\n  \"includePatterns\": [\"/docs/\"],\n  \"maxPages\": 500,\n  \"concurrency\": 25,\n  \"stateStoreName\": \"n8n-docs-rag-state\",\n  \"persistState\": true,\n  \"emitUnchanged\": false,\n  \"emitDeleted\": true,\n  \"chunkSizeChars\": 1500,\n  \"chunkOverlapChars\": 150\n}",
+        "sendBody": true,
+        "sendHeaders": true,
+        "specifyBody": "json",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        }
+      },
+      "typeVersion": 4.2
+    },
+    {
+      "id": "a1b2c3d4-0003-4000-8000-000000000003",
+      "name": "If URL Marked Deleted",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        800,
+        320
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "leftValue": "",
+            "caseSensitive": false,
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-deleted",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "deleted"
+            }
+          ]
+        }
+      },
+      "typeVersion": 2.2
+    },
+    {
+      "id": "a1b2c3d4-0004-4000-8000-000000000004",
+      "name": "Generate Vector DB Chunks",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        1080,
+        440
+      ],
+      "parameters": {
+        "jsCode": "// Flatten heading-aware RAG chunks from each new/modified page into ready-to-embed vector DB records\nconst out = [];\nfor (const item of $input.all()) {\n  const page = item.json;\n  if (page.status !== 'new' && page.status !== 'modified') continue;\n  const chunks = Array.isArray(page.chunks) && page.chunks.length > 0\n    ? page.chunks\n    : [{ index: 0, heading: page.title || null, text: page.markdown || '', estimatedTokens: page.estimatedTokens || 0 }];\n\n  for (const chunk of chunks) {\n    out.push({\n      json: {\n        documentId: `${page.url}#chunk-${chunk.index}`,\n        sourceUrl: page.url,\n        title: page.title || '',\n        heading: chunk.heading || '',\n        status: page.status,\n        contentSha256: page.contentSha256,\n        estimatedTokens: chunk.estimatedTokens,\n        text: chunk.text\n      }\n    });\n  }\n}\nreturn out;"
+      },
+      "typeVersion": 2
+    },
+    {
+      "id": "a1b2c3d4-0005-4000-8000-000000000005",
+      "name": "Generate URLs for Vector DB Prune",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        1080,
+        200
+      ],
+      "parameters": {
+        "jsCode": "// Emit document URLs to prune from Pinecone / Qdrant / Supabase pgvector\nreturn $input.all().map(item => ({\n  json: {\n    action: 'DELETE_BY_SOURCE_URL',\n    sourceUrl: item.json.url,\n    checkedAt: item.json.checkedAt\n  }\n}));"
+      },
+      "typeVersion": 2
+    }
+  ],
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "connections": {
+    "If URL Marked Deleted": {
+      "main": [
+        [
+          {
+            "node": "Generate URLs for Vector DB Prune",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Generate Vector DB Chunks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily RAG Sync Trigger": {
+      "main": [
+        [
+          {
+            "node": "Post RAG Delta Crawl",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post RAG Delta Crawl": {
+      "main": [
+        [
+          {
+            "node": "If URL Marked Deleted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
