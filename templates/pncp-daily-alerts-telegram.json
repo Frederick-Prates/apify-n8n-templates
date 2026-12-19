@@ -1,43 +1,84 @@
 {
-  "name": "Daily Brazil Public Tenders Alerts (PNCP Lei 14.133 -> Telegram / Slack)",
+  "name": "AI-Qualified Brazil Public Tenders Pipeline (PNCP Lei 14.133 -> OpenAI -> Sheets -> Telegram & Slack)",
   "nodes": [
     {
       "parameters": {
-        "content": "## Daily Brazil Public Tenders Alerts (PNCP — Lei 14.133)\n\n### How it works\nAutomatically monitors Brazil's official **PNCP (Portal Nacional de Contratações Públicas)** REST API every weekday morning and sends formatted alerts for **brand-new or amended** tenders.\n1. **Weekdays at 08:00 BRT** triggers the workflow Monday–Friday.\n2. **Fetch New PNCP Tenders (Apify Rust)** queries `/contratacoes/proposta`, applies accent-insensitive Portuguese keyword & BRL value filters, and deduplicates against previously seen `numeroControlePNCP` IDs (`onlyNew: true`).\n3. **Format Tender Alert Message** & **Send Tender Alert to Telegram** deliver clickable official notice links (`pncp.gov.br/app/editais/...`).\n\n### Setup\n1. Create a free Apify account ($5/mo free credits) and copy your Personal API Token.\n2. In n8n, create a **Header Auth** credential: **Name** = `Authorization`, **Value** = `Bearer YOUR_APIFY_TOKEN`, and attach it to the HTTP Request node.\n3. Add your Telegram Bot credential and replace `REPLACE_WITH_YOUR_TELEGRAM_CHAT_ID` on the Telegram node.\n\n### Customization\n- Edit `states`, `keywords`, `excludeKeywords`, and `minValueBrl` in the HTTP Request JSON body.\n- Actor page: https://apify.com/kanavra/pncp-brazil-tenders",
-        "height": 560,
-        "width": 420
+        "content": "## AI-Qualified Brazil Public Tenders Pipeline (PNCP — Lei 14.133)\n\n### How it works\nThis end-to-end procurement intelligence workflow monitors Brazil's official **PNCP (Portal Nacional de Contratações Públicas)** API every weekday morning, scores each tender with **OpenAI** against your company profile, logs everything to **Google Sheets**, and routes alerts by priority:\n1. **Schedule & Delta Fetch:** Runs Monday–Friday at 08:00 BRT (or manually), reads centralized filters from **Company & Search Config**, and calls **`kanavra/pncp-brazil-tenders`** on Apify (Rust, 256 MB RAM). Delta mode (`onlyNew: true`) emits only brand-new or amended tenders—short-circuiting cleanly when none exist.\n2. **AI Commercial Qualification:** Uses **OpenAI (`gpt-4o-mini`)** with a **Structured Output Parser** to evaluate each tender's fit (`fitScore` 0–100, `priority`, `recommendedAction`, `rationale`, `keyRisks`).\n3. **CRM Logging & Priority Routing:** Upserts all scored tenders into **Google Sheets** (`Tenders` tab, keyed by `pncpControlId`). High-priority fits (`fitScore >= highPriorityMinScore`) fire immediate **Telegram** alerts (HTML-escaped for safety); remaining opportunities are batched into a single **Slack** daily digest.\n\n### Setup steps\n1. Create a free Apify account ($5/mo credits): https://apify.com/kanavra/pncp-brazil-tenders\n2. Create these credentials in n8n (zero hardcoded secrets in this template):\n   - **Header Auth** on `Fetch New PNCP Tenders (Apify Rust)`: Name `Authorization`, Value `Bearer YOUR_APIFY_TOKEN`.\n   - **OpenAI API** on `OpenAI Chat Model`.\n   - **Google Sheets OAuth2** on `Log to Bid Tracker (Google Sheets)`.\n   - **Telegram Bot API** on `Send Urgent Alert (Telegram)`.\n   - **Slack API** on `Send Daily Digest (Slack)`.\n3. Update **Company & Search Config** with your `companyProfile`, `states`, `keywords`, `excludeKeywords`, `minValueBrl`, `highPriorityMinScore`, `googleSheetId`, `telegramChatId`, and `slackChannelId`.\n4. Create a tab named `Tenders` in your Google Sheet with the header row documented below, then click **Manual Test Run**.\n\n### Customization\n- Tune `highPriorityMinScore` (default `75`) to control how aggressive urgent Telegram alerts are.\n- Adjust `companyProfile` with your certifications, CNAEs, ticket size, and excluded regions for sharper AI scoring.\n- Swap Slack/Telegram for WhatsApp, HubSpot, Pipedrive, or Email as needed.",
+        "height": 780,
+        "width": 480
       },
-      "id": "b1c2d3e4-0000-4000-8000-000000000010",
+      "id": "30000001-0000-4000-8000-000000000001",
       "name": "Sticky Note — Overview",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
-      "position": [-260, 120]
+      "position": [
+        -360,
+        80
+      ]
     },
     {
       "parameters": {
-        "content": "## 1. Weekday Trigger & PNCP Delta Query\nRuns Monday–Friday at 08:00 BRT and returns only unseen or newly updated tenders matching your keywords and BRL budget.",
-        "height": 360,
-        "width": 520,
+        "content": "## 1. Schedule & PNCP Delta Fetch\nRuns Mon–Fri at 08:00 BRT (or manually), reads filter config, and calls `kanavra/pncp-brazil-tenders` (`onlyNew: true`). Short-circuits cleanly if no new/amended tenders exist.",
+        "height": 540,
+        "width": 960,
         "color": 5
       },
-      "id": "b1c2d3e4-0000-4000-8000-000000000011",
-      "name": "Sticky Note — Fetch Stage",
+      "id": "30000001-0000-4000-8000-000000000002",
+      "name": "Sticky Note — 1. Schedule & PNCP Delta Fetch",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
-      "position": [200, 140]
+      "position": [
+        160,
+        80
+      ]
     },
     {
       "parameters": {
-        "content": "## 2. Format BRL Alert & Deliver\nFormats each tender into a clean Markdown alert with BRL currency, deadline, matched keywords, and direct official PNCP URL.",
-        "height": 360,
-        "width": 540,
-        "color": 4
+        "content": "## 2. AI Commercial Qualification\nScores each new tender (0–100) against your `companyProfile` using `gpt-4o-mini` + Structured Output JSON Parser, then merges AI scores with original PNCP fields and HTML-escaped Telegram formatting.",
+        "height": 620,
+        "width": 620,
+        "color": 6
       },
-      "id": "b1c2d3e4-0000-4000-8000-000000000012",
-      "name": "Sticky Note — Delivery Stage",
+      "id": "30000001-0000-4000-8000-000000000003",
+      "name": "Sticky Note — 2. AI Commercial Qualification",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
-      "position": [760, 140]
+      "position": [
+        1150,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 3. CRM Logging & Priority Routing\nUpserts every tender into Google Sheets (`pncpControlId` key). Sends urgent **Telegram** alerts for scores >= `highPriorityMinScore` and batches the rest into one **Slack** daily digest.",
+        "height": 620,
+        "width": 840,
+        "color": 4
+      },
+      "id": "30000001-0000-4000-8000-000000000004",
+      "name": "Sticky Note — 3. CRM Logging & Priority Routing",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1800,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Setup Reference — Google Sheet Tab `Tenders`\nCreate a tab named **`Tenders`** with these column headers (`pncpControlId` is used as the upsert match key):\n`pncpControlId` | `deltaStatus` | `fitScore` | `priority` | `recommendedAction` | `estimatedValueBrl` | `buyerName` | `state` | `city` | `modalityName` | `proposalClosesAt` | `matchedKeywords` | `rationale` | `keyRisks` | `pncpUrl`",
+        "height": 180,
+        "width": 840,
+        "color": 7
+      },
+      "id": "30000001-0000-4000-8000-000000000005",
+      "name": "Sticky Note — Google Sheet Schema",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1800,
+        730
+      ]
     },
     {
       "parameters": {
@@ -50,11 +91,103 @@
           ]
         }
       },
-      "id": "b1c2d3e4-0001-4000-8000-000000000001",
+      "id": "40000001-0000-4000-8000-000000000001",
       "name": "Weekdays at 08:00 BRT",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
-      "position": [260, 320]
+      "position": [
+        220,
+        220
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "40000001-0000-4000-8000-000000000002",
+      "name": "Manual Test Run",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        220,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "pncp-profile",
+              "name": "companyProfile",
+              "value": "B2B SaaS and IT solutions provider specializing in cloud infrastructure, custom software development, AI automation, and enterprise hardware supply across Brazil. Target contract value: R$ 50,000 to R$ 5,000,000. Do not bid on civil works, cleaning services, or catering.",
+              "type": "string"
+            },
+            {
+              "id": "pncp-states",
+              "name": "states",
+              "value": "SP,MG,DF",
+              "type": "string"
+            },
+            {
+              "id": "pncp-keywords",
+              "name": "keywords",
+              "value": "software,nuvem,computador,inteligencia artificial",
+              "type": "string"
+            },
+            {
+              "id": "pncp-exclude",
+              "name": "excludeKeywords",
+              "value": "limpeza,obras",
+              "type": "string"
+            },
+            {
+              "id": "pncp-min-val",
+              "name": "minValueBrl",
+              "value": 50000,
+              "type": "number"
+            },
+            {
+              "id": "pncp-max-items",
+              "name": "maxItems",
+              "value": 30,
+              "type": "number"
+            },
+            {
+              "id": "pncp-min-score",
+              "name": "highPriorityMinScore",
+              "value": 75,
+              "type": "number"
+            },
+            {
+              "id": "pncp-sheet-id",
+              "name": "googleSheetId",
+              "value": "REPLACE_WITH_YOUR_GOOGLE_SHEET_ID",
+              "type": "string"
+            },
+            {
+              "id": "pncp-tg-chat",
+              "name": "telegramChatId",
+              "value": "REPLACE_WITH_YOUR_TELEGRAM_CHAT_ID",
+              "type": "string"
+            },
+            {
+              "id": "pncp-slack-ch",
+              "name": "slackChannelId",
+              "value": "REPLACE_WITH_YOUR_SLACK_CHANNEL_ID",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "40000001-0000-4000-8000-000000000003",
+      "name": "Company & Search Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        440,
+        310
+      ]
     },
     {
       "parameters": {
@@ -73,45 +206,269 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "{\n  \"mode\": \"open_proposals\",\n  \"states\": [\"SP\", \"MG\", \"DF\"],\n  \"keywords\": [\"software\", \"nuvem\", \"computador\", \"energia solar\"],\n  \"excludeKeywords\": [\"limpeza\", \"obras\"],\n  \"minValueBrl\": 50000,\n  \"maxItems\": 30,\n  \"maxPagesPerQuery\": 15,\n  \"onlyNew\": true,\n  \"stateStoreName\": \"n8n-pncp-alerts-state\"\n}",
+        "jsonBody": "={{ JSON.stringify({ mode: 'open_proposals', states: ($json.states || '').split(',').map(s => s.trim().toUpperCase()).filter(Boolean), keywords: ($json.keywords || '').split(',').map(s => s.trim()).filter(Boolean), excludeKeywords: ($json.excludeKeywords || '').split(',').map(s => s.trim()).filter(Boolean), minValueBrl: Number($json.minValueBrl || 0), maxItems: Number($json.maxItems || 30), maxPagesPerQuery: 15, onlyNew: true, stateStoreName: 'n8n-pncp-alerts-state' }) }}",
         "options": {
           "timeout": 120000
         }
       },
-      "id": "b1c2d3e4-0002-4000-8000-000000000002",
+      "id": "40000001-0000-4000-8000-000000000004",
       "name": "Fetch New PNCP Tenders (Apify Rust)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [520, 320]
+      "position": [
+        680,
+        310
+      ],
+      "alwaysOutputData": true
     },
     {
       "parameters": {
-        "jsCode": "// Format each matched PNCP tender into a clean Markdown alert for Telegram / WhatsApp / Slack\nconst out = [];\nfor (const item of $input.all()) {\n  const t = item.json;\n  if (!t || !t.pncpControlId) continue;\n  const valor = typeof t.estimatedValueBrl === 'number'\n    ? t.estimatedValueBrl.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })\n    : 'Não informado';\n  const kws = Array.isArray(t.matchedKeywords) && t.matchedKeywords.length\n    ? t.matchedKeywords.join(', ')\n    : '-';\n  const resumo = (t.objectSummary || '').slice(0, 350);\n\n  const text = [\n    `🏛️ *NOVA LICITAÇÃO PNCP* (${t.deltaStatus?.toUpperCase() || 'NEW'})`,\n    `📍 *Local:* ${t.city || '-'} / ${t.state || '-'} (${t.sphere || '-'})`,\n    `🏢 *Órgão:* ${t.buyerName || '-'}`,\n    `💰 *Valor Estimado:* ${valor}`,\n    `📋 *Modalidade:* ${t.modalityName || '-'}`,\n    `⏰ *Encerramento:* ${t.proposalClosesAt || '-'}`,\n    `🔎 *Keywords:* ${kws}`,\n    `📝 *Objeto:* ${resumo}`,\n    `🔗 *Edital Oficial:* ${t.pncpUrl || t.sourceSystemUrl || '-'}`\n  ].join('\\n');\n\n  out.push({ json: { ...t, formattedMessage: text } });\n}\nreturn out;"
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-has-pncp-id",
+              "leftValue": "={{ $json.pncpControlId }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
       },
-      "id": "b1c2d3e4-0003-4000-8000-000000000003",
-      "name": "Format Tender Alert Message",
+      "id": "40000001-0000-4000-8000-000000000005",
+      "name": "Has New Tenders?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        920,
+        310
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "40000001-0000-4000-8000-000000000006",
+      "name": "No New Tenders Today",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        920,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are a senior Brazilian public procurement (Lei 14.133/2021) bid qualification analyst.\n\nCompany Profile:\n{{ $('Company & Search Config').first().json.companyProfile }}\n\nEvaluate this PNCP tender and return a structured JSON assessment:\n- fitScore: integer from 0 to 100 indicating commercial/technical fit.\n- priority: HIGH (strong fit, act immediately), MEDIUM (worth reviewing), or LOW (weak fit / noise).\n- recommendedAction: BID, REVIEW, or SKIP.\n- rationale: concise 1–2 sentence explanation in Portuguese.\n- keyRisks: concise note on deadlines, compliance, or scope risks in Portuguese.\n\nTender Details:\n- Buyer: {{ $json.buyerName || 'N/A' }}\n- Location: {{ $json.city || 'N/A' }} / {{ $json.state || 'N/A' }}\n- Modality: {{ $json.modalityName || 'N/A' }}\n- Estimated Value (BRL): {{ $json.estimatedValueBrl ?? 'Not disclosed' }}\n- Proposal Deadline: {{ $json.proposalClosesAt || 'N/A' }}\n- Matched Keywords: {{ Array.isArray($json.matchedKeywords) ? $json.matchedKeywords.join(', ') : '' }}\n- Object Summary: {{ $json.objectSummary || 'N/A' }}",
+        "hasOutputParser": true
+      },
+      "id": "40000001-0000-4000-8000-000000000007",
+      "name": "AI Bid Qualification",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [
+        1220,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-4o-mini",
+          "mode": "list"
+        },
+        "options": {
+          "temperature": 0.1
+        }
+      },
+      "id": "40000001-0000-4000-8000-000000000008",
+      "name": "OpenAI Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        1180,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"fitScore\": {\n      \"type\": \"number\",\n      \"minimum\": 0,\n      \"maximum\": 100,\n      \"description\": \"Commercial and technical fit score from 0 to 100\"\n    },\n    \"priority\": {\n      \"type\": \"string\",\n      \"enum\": [\"HIGH\", \"MEDIUM\", \"LOW\"]\n    },\n    \"recommendedAction\": {\n      \"type\": \"string\",\n      \"enum\": [\"BID\", \"REVIEW\", \"SKIP\"]\n    },\n    \"rationale\": {\n      \"type\": \"string\",\n      \"description\": \"Concise justification in Portuguese\"\n    },\n    \"keyRisks\": {\n      \"type\": \"string\",\n      \"description\": \"Key deadline, compliance, or scope risks in Portuguese\"\n    }\n  },\n  \"required\": [\"fitScore\", \"priority\", \"recommendedAction\", \"rationale\", \"keyRisks\"]\n}"
+      },
+      "id": "40000001-0000-4000-8000-000000000009",
+      "name": "Qualification JSON Parser",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.2,
+      "position": [
+        1420,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Pair each AI qualification score with its original PNCP tender and build HTML-safe Telegram alerts\nconst esc = (v) => String(v ?? '')\n  .replace(/&/g, '&amp;')\n  .replace(/</g, '&lt;')\n  .replace(/>/g, '&gt;');\n\nconst escAttr = (v) => esc(v).replace(/\"/g, '&quot;');\n\nconst originalTenders = $('Has New Tenders?').all();\nconst aiItems = $input.all();\nconst out = [];\n\nfor (let i = 0; i < aiItems.length; i++) {\n  const t = originalTenders[i]?.json || {};\n  if (!t.pncpControlId) continue;\n\n  const ai = aiItems[i].json?.output || aiItems[i].json || {};\n  const fitScore = Math.max(0, Math.min(100, Number(ai.fitScore ?? 0)));\n  const priority = String(ai.priority || 'MEDIUM').toUpperCase();\n  const recommendedAction = String(ai.recommendedAction || 'REVIEW').toUpperCase();\n  const rationale = String(ai.rationale || '');\n  const keyRisks = String(ai.keyRisks || '');\n\n  const valor = typeof t.estimatedValueBrl === 'number'\n    ? t.estimatedValueBrl.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })\n    : 'Não informado';\n  const kws = Array.isArray(t.matchedKeywords) && t.matchedKeywords.length\n    ? t.matchedKeywords.join(', ')\n    : '-';\n  const resumo = String(t.objectSummary || '').slice(0, 320);\n  const officialUrl = t.pncpUrl || t.sourceSystemUrl || '';\n\n  const telegramLines = [\n    `🏛️ <b>LICITAÇÃO PNCP PRIORITÁRIA — Score ${fitScore}/100 (${esc(priority)})</b>`,\n    `✅ <b>Ação:</b> ${esc(recommendedAction)} | <b>Delta:</b> ${esc(String(t.deltaStatus || 'NEW').toUpperCase())}`,\n    `📍 <b>Local:</b> ${esc(t.city || '-')} / ${esc(t.state || '-')}`,\n    `🏢 <b>Órgão:</b> ${esc(t.buyerName || '-')}`,\n    `💰 <b>Valor Estimado:</b> ${esc(valor)}`,\n    `📋 <b>Modalidade:</b> ${esc(t.modalityName || '-')}`,\n    `⏰ <b>Encerramento:</b> ${esc(t.proposalClosesAt || '-')}`,\n    `🔎 <b>Keywords:</b> ${esc(kws)}`,\n    `🧠 <b>Análise IA:</b> ${esc(rationale)}`,\n    `⚠️ <b>Riscos:</b> ${esc(keyRisks)}`,\n    `📝 <b>Objeto:</b> ${esc(resumo)}`,\n    officialUrl ? `🔗 <a href=\"${escAttr(officialUrl)}\">Abrir Edital Oficial</a>` : '🔗 Link não informado'\n  ];\n\n  out.push({\n    json: {\n      pncpControlId: t.pncpControlId,\n      deltaStatus: t.deltaStatus || 'new',\n      fitScore,\n      priority,\n      recommendedAction,\n      estimatedValueBrl: t.estimatedValueBrl ?? null,\n      estimatedValueFormatted: valor,\n      buyerName: t.buyerName || '',\n      state: t.state || '',\n      city: t.city || '',\n      modalityName: t.modalityName || '',\n      proposalClosesAt: t.proposalClosesAt || '',\n      matchedKeywords: kws,\n      rationale,\n      keyRisks,\n      objectSummary: String(t.objectSummary || ''),\n      pncpUrl: officialUrl,\n      telegramMessage: telegramLines.join('\\n')\n    }\n  });\n}\nreturn out;"
+      },
+      "id": "40000001-0000-4000-8000-000000000010",
+      "name": "Merge Tender & AI Score",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [820, 320]
+      "position": [
+        1540,
+        280
+      ]
     },
     {
       "parameters": {
-        "chatId": "REPLACE_WITH_YOUR_TELEGRAM_CHAT_ID",
-        "text": "={{ $json.formattedMessage }}",
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $('Company & Search Config').first().json.googleSheetId }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Tenders",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "pncpControlId"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "40000001-0000-4000-8000-000000000011",
+      "name": "Log to Bid Tracker (Google Sheets)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1860,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-high-fit",
+              "leftValue": "={{ Number($json.fitScore || 0) }}",
+              "rightValue": "={{ Number($('Company & Search Config').first().json.highPriorityMinScore || 75) }}",
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "40000001-0000-4000-8000-000000000012",
+      "name": "Is High-Priority Fit?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1860,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Company & Search Config').first().json.telegramChatId }}",
+        "text": "={{ $json.telegramMessage }}",
         "additionalFields": {
-          "parse_mode": "Markdown",
+          "parse_mode": "HTML",
           "disable_web_page_preview": true
         }
       },
-      "id": "b1c2d3e4-0004-4000-8000-000000000004",
-      "name": "Send Tender Alert to Telegram",
+      "id": "40000001-0000-4000-8000-000000000013",
+      "name": "Send Urgent Alert (Telegram)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
-      "position": [1080, 320]
+      "position": [
+        2140,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Batch remaining medium/low-priority tenders into a single concise Slack daily digest\nconst tenders = $input.all().map(i => i.json).filter(Boolean);\nif (tenders.length === 0) return [];\n\nconst sorted = [...tenders].sort((a, b) => Number(b.fitScore || 0) - Number(a.fitScore || 0));\nconst lines = [\n  `*PNCP Daily Tender Digest* (${sorted.length} additional opportunities logged to Sheets)`\n];\n\nfor (const t of sorted.slice(0, 15)) {\n  const urlPart = t.pncpUrl ? `<${t.pncpUrl}|Edital>` : 'N/A';\n  lines.push(\n    `• *[${t.fitScore}/100 | ${t.priority}]* ${t.city}/${t.state} — ${t.buyerName} (${t.estimatedValueFormatted}) — _${t.recommendedAction}_ | ${urlPart}`\n  );\n}\n\nif (sorted.length > 15) {\n  lines.push(`_…and ${sorted.length - 15} more tenders in Google Sheets._`);\n}\n\nreturn [{\n  json: {\n    count: sorted.length,\n    slackMessage: lines.join('\\n')\n  }\n}];"
+      },
+      "id": "40000001-0000-4000-8000-000000000014",
+      "name": "Build Daily Digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2140,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "={{ $('Company & Search Config').first().json.slackChannelId }}",
+          "mode": "id"
+        },
+        "text": "={{ $json.slackMessage }}",
+        "otherOptions": {}
+      },
+      "id": "40000001-0000-4000-8000-000000000015",
+      "name": "Send Daily Digest (Slack)",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        2400,
+        520
+      ]
     }
   ],
   "connections": {
     "Weekdays at 08:00 BRT": {
+      "main": [
+        [
+          {
+            "node": "Company & Search Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Test Run": {
+      "main": [
+        [
+          {
+            "node": "Company & Search Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Company & Search Config": {
       "main": [
         [
           {
@@ -126,18 +483,103 @@
       "main": [
         [
           {
-            "node": "Format Tender Alert Message",
+            "node": "Has New Tenders?",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Format Tender Alert Message": {
+    "Has New Tenders?": {
       "main": [
         [
           {
-            "node": "Send Tender Alert to Telegram",
+            "node": "AI Bid Qualification",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No New Tenders Today",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Bid Qualification": {
+      "main": [
+        [
+          {
+            "node": "Merge Tender & AI Score",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Bid Qualification",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qualification JSON Parser": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "AI Bid Qualification",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Tender & AI Score": {
+      "main": [
+        [
+          {
+            "node": "Log to Bid Tracker (Google Sheets)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Is High-Priority Fit?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is High-Priority Fit?": {
+      "main": [
+        [
+          {
+            "node": "Send Urgent Alert (Telegram)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Daily Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Daily Digest": {
+      "main": [
+        [
+          {
+            "node": "Send Daily Digest (Slack)",
             "type": "main",
             "index": 0
           }

@@ -1,43 +1,100 @@
 {
-  "name": "Daily RAG Delta Sync (HTTP 304 Sitemap Diff -> Vector DB Upsert & Delete)",
+  "name": "Incremental RAG Sync to Qdrant (HTTP 304 Sitemap Diff + Live Q&A Agent)",
   "nodes": [
     {
       "parameters": {
-        "content": "## Daily RAG Delta Sync (HTTP 304 + Semantic SHA-256)\n\n### How it works\nThis workflow keeps your RAG vector database (Pinecone, Qdrant, Supabase pgvector, Weaviate) in sync with any documentation or marketing website without re-scraping unchanged pages.\n1. **Daily Schedule Trigger** runs every 24 hours.\n2. **Run RAG Delta Crawler (Apify Rust)** checks your sitemap using `If-None-Match` (`ETag`), `If-Modified-Since` (`HTTP 304`), and semantic Markdown SHA-256 hashes.\n3. **Is Deleted URL?** routes `404`/removed pages to a vector DB delete payload, and flattens `new`/`modified` pages into heading-aware chunks ready for embeddings.\n\n### Setup\n1. Create a free Apify account ($5/mo free credits) and copy your Personal API Token.\n2. In n8n, create a **Header Auth** credential: **Name** = `Authorization`, **Value** = `Bearer YOUR_APIFY_TOKEN`, and attach it to the HTTP Request node.\n3. Replace `https://docs.example.com` and `/docs/` in the JSON body with your target website, then connect your Vector DB upsert/delete nodes at the end.\n\n### Customization\n- Adjust `chunkSizeChars` (`1500`) and `chunkOverlapChars` (`150`) to match your embedding model.\n- Actor page: https://apify.com/kanavra/rag-delta-crawler",
-        "height": 560,
-        "width": 420
+        "content": "## Incremental RAG Sync to Qdrant (HTTP 304 + Semantic SHA-256 + Live Q&A Agent)\n\n### How it works\nThis end-to-end pipeline keeps a **Qdrant** vector database synchronized with any documentation or website using incremental diffing—without re-scraping unchanged pages or leaving stale `404` chunks behind.\n1. **Trigger & Crawl:** Runs daily (or manually) using centralized config variables and calls **`kanavra/rag-delta-crawler`** on Apify (Rust, 256 MB RAM). It compares `ETag`/`Last-Modified` (`HTTP 304`) and semantic Markdown SHA-256 hashes, returning only `new`, `modified`, `deleted`, or `error` pages.\n2. **Delta Lifecycle Routing:** Skips downstream work when every URL is `HTTP 304`. Otherwise, a 4-way Switch prunes `deleted` URLs from Qdrant, **deletes old vectors before reinserting** for `modified` pages (preventing duplicate/stale chunks), flattens heading-aware chunks for `new` and `modified` pages, and routes crawl errors to Slack alerts.\n3. **Embeddings, Upsert & Observability:** Embeds chunks with **OpenAI (`text-embedding-3-small`)**, upserts into **Qdrant** with metadata (`sourceUrl`, `title`, `heading`, `documentId`, `contentSha256`), and sends a run summary to **Slack**.\n4. **Live RAG Q&A Agent:** Includes a built-in chat workflow below that queries the exact same Qdrant collection and cites `sourceUrl`.\n\n### Setup steps\n1. Create a free Apify account ($5/mo credits): https://apify.com/kanavra/rag-delta-crawler\n2. Create these credentials in n8n (no hardcoded secrets in this template):\n   - **Header Auth** on `Run RAG Delta Crawler (Apify)`: Name `Authorization`, Value `Bearer YOUR_APIFY_TOKEN`.\n   - **Qdrant API** on the two Qdrant HTTP delete nodes and both Qdrant Vector Store nodes.\n   - **OpenAI API** on both Embeddings nodes and the Chat Model node.\n   - **Slack API** on both Slack notification nodes.\n3. Edit **Workflow Configuration** (`targetSiteUrl`, `includePattern`, `qdrantUrl`, `qdrantCollection`, `slackChannelId`).\n4. Click **Manual Sync Test** to seed Qdrant, then open **When Chat Message Received** to query your docs live.\n\n### Customization\n- Keep `qdrantCollection` in **Workflow Configuration** aligned with the collection name (`docs_knowledge_base`) on **Qdrant Knowledge Base Tool** (the chat branch runs independently).\n- Tune `chunkSizeChars` (`1500`) and `chunkOverlapChars` (`150`) to match your retrieval strategy.\n- Swap Slack for Telegram/Discord/Email, or adjust the Schedule Trigger cadence.",
+        "height": 780,
+        "width": 480
       },
-      "id": "a1b2c3d4-0000-4000-8000-000000000010",
+      "id": "10000001-0000-4000-8000-000000000001",
       "name": "Sticky Note — Overview",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
-      "position": [-260, 120]
+      "position": [
+        -360,
+        80
+      ]
     },
     {
       "parameters": {
-        "content": "## 1. Schedule & Incremental Crawl (HTTP 304)\nRuns daily in 256 MB RAM on Apify Rust runtime and returns only `new`, `modified`, or `deleted` pages.",
-        "height": 360,
-        "width": 500,
+        "content": "## 1. Trigger & Incremental Delta Crawl (HTTP 304)\nRuns daily or manually, loads centralized settings, and calls `kanavra/rag-delta-crawler` on Apify (256 MB Rust runtime) to return only `new`, `modified`, `deleted`, or `error` pages.",
+        "height": 500,
+        "width": 740,
         "color": 5
       },
-      "id": "a1b2c3d4-0000-4000-8000-000000000011",
-      "name": "Sticky Note — Crawl Stage",
+      "id": "10000001-0000-4000-8000-000000000002",
+      "name": "Sticky Note — 1. Trigger & Delta Crawl",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
-      "position": [200, 140]
+      "position": [
+        160,
+        80
+      ]
     },
     {
       "parameters": {
-        "content": "## 2. Route Delta & Sync Vector DB\nSplits deleted/404 URLs (prune stale vectors) from new/modified pages (flattened heading-aware chunks ready for embeddings).",
-        "height": 480,
-        "width": 580,
-        "color": 4
+        "content": "## 2. Delta Lifecycle Routing & Vector Pruning\nShort-circuits empty `HTTP 304` runs. Deletes `deleted` URLs from Qdrant, and for `modified` pages deletes old vectors **first** before restoring page data via Merge (`preferInput2`) to re-insert fresh chunks.",
+        "height": 660,
+        "width": 760,
+        "color": 3
       },
-      "id": "a1b2c3d4-0000-4000-8000-000000000012",
-      "name": "Sticky Note — Routing Stage",
+      "id": "10000001-0000-4000-8000-000000000003",
+      "name": "Sticky Note — 2. Delta Lifecycle Routing & Pruning",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
-      "position": [740, 100]
+      "position": [
+        930,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 3. Embeddings & Qdrant Upsert\nFlattens heading-aware chunks with metadata (`sourceUrl`, `title`, `heading`, `documentId`, `contentSha256`), embeds with `text-embedding-3-small`, and inserts into Qdrant.",
+        "height": 560,
+        "width": 720,
+        "color": 4
+      },
+      "id": "10000001-0000-4000-8000-000000000004",
+      "name": "Sticky Note — 3. Embeddings & Qdrant Upsert",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1720,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 4. Observability & Error Alerts\nAggregates counts (`new`, `modified`, `deleted`, `error`), chunks, and estimated tokens into a Slack sync report—plus dedicated alerts for failed crawl URLs.",
+        "height": 370,
+        "width": 720,
+        "color": 6
+      },
+      "id": "10000001-0000-4000-8000-000000000005",
+      "name": "Sticky Note — 4. Observability & Alerts",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1720,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 5. Live RAG Q&A Agent\nTest your synced Qdrant knowledge base immediately with chat memory and grounded `sourceUrl` citations. Ensure `qdrantCollection` matches `docs_knowledge_base` (or update it here directly).",
+        "height": 520,
+        "width": 1120,
+        "color": 7
+      },
+      "id": "10000001-0000-4000-8000-000000000006",
+      "name": "Sticky Note — 5. Live RAG Q&A Agent",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        160,
+        860
+      ]
     },
     {
       "parameters": {
@@ -50,11 +107,97 @@
           ]
         }
       },
-      "id": "a1b2c3d4-0001-4000-8000-000000000001",
-      "name": "Daily Schedule Trigger",
+      "id": "20000001-0000-4000-8000-000000000001",
+      "name": "Daily Sync Schedule",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
-      "position": [260, 320]
+      "position": [
+        220,
+        220
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "20000001-0000-4000-8000-000000000002",
+      "name": "Manual Sync Test",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        220,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-site-url",
+              "name": "targetSiteUrl",
+              "value": "https://docs.example.com",
+              "type": "string"
+            },
+            {
+              "id": "cfg-include-pattern",
+              "name": "includePattern",
+              "value": "/docs/",
+              "type": "string"
+            },
+            {
+              "id": "cfg-max-pages",
+              "name": "maxPages",
+              "value": 500,
+              "type": "number"
+            },
+            {
+              "id": "cfg-state-store",
+              "name": "stateStoreName",
+              "value": "n8n-docs-rag-state",
+              "type": "string"
+            },
+            {
+              "id": "cfg-chunk-size",
+              "name": "chunkSizeChars",
+              "value": 1500,
+              "type": "number"
+            },
+            {
+              "id": "cfg-chunk-overlap",
+              "name": "chunkOverlapChars",
+              "value": 150,
+              "type": "number"
+            },
+            {
+              "id": "cfg-qdrant-url",
+              "name": "qdrantUrl",
+              "value": "https://YOUR-CLUSTER-ID.cloud.qdrant.io",
+              "type": "string"
+            },
+            {
+              "id": "cfg-qdrant-collection",
+              "name": "qdrantCollection",
+              "value": "docs_knowledge_base",
+              "type": "string"
+            },
+            {
+              "id": "cfg-slack-channel",
+              "name": "slackChannelId",
+              "value": "REPLACE_WITH_YOUR_SLACK_CHANNEL_ID",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "20000001-0000-4000-8000-000000000003",
+      "name": "Workflow Configuration",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        440,
+        310
+      ]
     },
     {
       "parameters": {
@@ -73,102 +216,773 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "{\n  \"startUrls\": [{ \"url\": \"https://docs.example.com\" }],\n  \"discoverSitemaps\": true,\n  \"includePatterns\": [\"/docs/\"],\n  \"maxPages\": 500,\n  \"concurrency\": 25,\n  \"stateStoreName\": \"n8n-docs-rag-state\",\n  \"persistState\": true,\n  \"emitUnchanged\": false,\n  \"emitDeleted\": true,\n  \"chunkSizeChars\": 1500,\n  \"chunkOverlapChars\": 150\n}",
+        "jsonBody": "={{ JSON.stringify({ startUrls: [{ url: $json.targetSiteUrl }], discoverSitemaps: true, includePatterns: $json.includePattern ? [$json.includePattern] : [], maxPages: Number($json.maxPages || 500), concurrency: 25, stateStoreName: $json.stateStoreName || 'n8n-docs-rag-state', persistState: true, emitUnchanged: false, emitDeleted: true, chunkSizeChars: Number($json.chunkSizeChars || 1500), chunkOverlapChars: Number($json.chunkOverlapChars || 150) }) }}",
         "options": {
           "timeout": 180000
         }
       },
-      "id": "a1b2c3d4-0002-4000-8000-000000000002",
-      "name": "Run RAG Delta Crawler (Apify Rust)",
+      "id": "20000001-0000-4000-8000-000000000004",
+      "name": "Run RAG Delta Crawler (Apify)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [520, 320]
+      "position": [
+        680,
+        310
+      ],
+      "alwaysOutputData": true
     },
     {
       "parameters": {
         "conditions": {
           "options": {
-            "caseSensitive": false,
+            "caseSensitive": true,
             "leftValue": "",
-            "typeValidation": "strict"
+            "typeValidation": "strict",
+            "version": 2
           },
           "conditions": [
             {
-              "id": "cond-deleted",
-              "leftValue": "={{ $json.status }}",
-              "rightValue": "deleted",
+              "id": "cond-has-url",
+              "leftValue": "={{ $json.url }}",
+              "rightValue": "",
               "operator": {
                 "type": "string",
-                "operation": "equals"
+                "operation": "notEmpty",
+                "singleValue": true
               }
             }
           ],
           "combinator": "and"
-        }
+        },
+        "options": {}
       },
-      "id": "a1b2c3d4-0003-4000-8000-000000000003",
-      "name": "Is Deleted URL?",
+      "id": "20000001-0000-4000-8000-000000000005",
+      "name": "Has Delta Changes?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
-      "position": [800, 320]
+      "position": [
+        980,
+        310
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "20000001-0000-4000-8000-000000000006",
+      "name": "Skip Sync (All HTTP 304)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        980,
+        560
+      ]
     },
     {
       "parameters": {
-        "jsCode": "// Flatten heading-aware RAG chunks from each new/modified page into ready-to-embed vector DB records\nconst out = [];\nfor (const item of $input.all()) {\n  const page = item.json;\n  if (page.status !== 'new' && page.status !== 'modified') continue;\n  const chunks = Array.isArray(page.chunks) && page.chunks.length > 0\n    ? page.chunks\n    : [{ index: 0, heading: page.title || null, text: page.markdown || '', estimatedTokens: page.estimatedTokens || 0 }];\n\n  for (const chunk of chunks) {\n    out.push({\n      json: {\n        documentId: `${page.url}#chunk-${chunk.index}`,\n        sourceUrl: page.url,\n        title: page.title || '',\n        heading: chunk.heading || '',\n        status: page.status,\n        contentSha256: page.contentSha256,\n        estimatedTokens: chunk.estimatedTokens,\n        text: chunk.text\n      }\n    });\n  }\n}\nreturn out;"
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "rule-deleted",
+                    "leftValue": "={{ $json.status }}",
+                    "rightValue": "deleted",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "deleted"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "rule-modified",
+                    "leftValue": "={{ $json.status }}",
+                    "rightValue": "modified",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "modified"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "rule-new",
+                    "leftValue": "={{ $json.status }}",
+                    "rightValue": "new",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "new"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "rule-error",
+                    "leftValue": "={{ $json.status }}",
+                    "rightValue": "error",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "error"
+            }
+          ]
+        },
+        "options": {}
       },
-      "id": "a1b2c3d4-0004-4000-8000-000000000004",
-      "name": "Prepare Chunks for Vector DB Upsert",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [1080, 440]
+      "id": "20000001-0000-4000-8000-000000000007",
+      "name": "Route by Delta Status",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1220,
+        310
+      ]
     },
     {
       "parameters": {
-        "jsCode": "// Emit document URLs to prune from Pinecone / Qdrant / Supabase pgvector\nreturn $input.all().map(item => ({\n  json: {\n    action: 'DELETE_BY_SOURCE_URL',\n    sourceUrl: item.json.url,\n    checkedAt: item.json.checkedAt\n  }\n}));"
+        "method": "POST",
+        "url": "={{ $('Workflow Configuration').first().json.qdrantUrl }}/collections/{{ $('Workflow Configuration').first().json.qdrantCollection }}/points/delete?wait=true",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "qdrantApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ filter: { must: [{ key: 'metadata.sourceUrl', match: { value: $json.url } }] } }) }}",
+        "options": {
+          "timeout": 30000
+        }
       },
-      "id": "a1b2c3d4-0005-4000-8000-000000000005",
-      "name": "Prepare Stale URLs for Vector DB Delete",
+      "id": "20000001-0000-4000-8000-000000000008",
+      "name": "Prune Deleted URLs (Qdrant)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1480,
+        160
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Workflow Configuration').first().json.qdrantUrl }}/collections/{{ $('Workflow Configuration').first().json.qdrantCollection }}/points/delete?wait=true",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "qdrantApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ filter: { must: [{ key: 'metadata.sourceUrl', match: { value: $json.url } }] } }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "20000001-0000-4000-8000-000000000009",
+      "name": "Prune Old Vectors (Qdrant)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1480,
+        340
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "options": {
+          "clashHandling": {
+            "values": {
+              "resolveClash": "preferInput2"
+            }
+          }
+        }
+      },
+      "id": "20000001-0000-4000-8000-000000000010",
+      "name": "Restore Modified Page Data",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        1480,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Flatten heading-aware RAG chunks from each new/modified page into ready-to-embed Qdrant records\nconst out = [];\nfor (const item of $input.all()) {\n  const page = item.json;\n  if (!page || (page.status !== 'new' && page.status !== 'modified')) continue;\n\n  const chunks = Array.isArray(page.chunks) && page.chunks.length > 0\n    ? page.chunks\n    : [{ index: 0, heading: page.title || '', text: page.markdown || '', estimatedTokens: page.estimatedTokens || 0 }];\n\n  for (const chunk of chunks) {\n    if (!chunk.text || !String(chunk.text).trim()) continue;\n    out.push({\n      json: {\n        documentId: `${page.url}#chunk-${chunk.index}`,\n        sourceUrl: page.url,\n        title: page.title || '',\n        heading: chunk.heading || '',\n        status: page.status,\n        contentSha256: page.contentSha256 || '',\n        estimatedTokens: Number(chunk.estimatedTokens || 0),\n        text: String(chunk.text)\n      }\n    });\n  }\n}\nreturn out;"
+      },
+      "id": "20000001-0000-4000-8000-000000000011",
+      "name": "Prepare Chunks for Qdrant",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [1080, 200]
+      "position": [
+        1780,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "insert",
+        "qdrantCollection": {
+          "__rl": true,
+          "value": "={{ $('Workflow Configuration').first().json.qdrantCollection }}",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "id": "20000001-0000-4000-8000-000000000012",
+      "name": "Upsert Chunks to Qdrant",
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreQdrant",
+      "typeVersion": 1.1,
+      "position": [
+        2040,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "model": "text-embedding-3-small",
+        "options": {}
+      },
+      "id": "20000001-0000-4000-8000-000000000013",
+      "name": "OpenAI Embeddings (Sync)",
+      "type": "@n8n/n8n-nodes-langchain.embeddingsOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        1980,
+        660
+      ]
+    },
+    {
+      "parameters": {
+        "dataType": "json",
+        "jsonMode": "expressionData",
+        "jsonData": "={{ $json.text }}",
+        "options": {
+          "metadata": {
+            "metadataValues": [
+              {
+                "name": "sourceUrl",
+                "value": "={{ $json.sourceUrl }}"
+              },
+              {
+                "name": "title",
+                "value": "={{ $json.title }}"
+              },
+              {
+                "name": "heading",
+                "value": "={{ $json.heading }}"
+              },
+              {
+                "name": "documentId",
+                "value": "={{ $json.documentId }}"
+              },
+              {
+                "name": "contentSha256",
+                "value": "={{ $json.contentSha256 }}"
+              }
+            ]
+          }
+        }
+      },
+      "id": "20000001-0000-4000-8000-000000000014",
+      "name": "Chunk Document Loader",
+      "type": "@n8n/n8n-nodes-langchain.documentDefaultDataLoader",
+      "typeVersion": 1,
+      "position": [
+        2160,
+        660
+      ]
+    },
+    {
+      "parameters": {
+        "chunkSize": 2000,
+        "chunkOverlap": 0,
+        "options": {}
+      },
+      "id": "20000001-0000-4000-8000-000000000015",
+      "name": "Chunk Text Splitter",
+      "type": "@n8n/n8n-nodes-langchain.textSplitterRecursiveCharacterTextSplitter",
+      "typeVersion": 1,
+      "position": [
+        2280,
+        760
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Aggregate delta sync metrics across all changed/deleted/errored items into one Slack report\nconst items = $input.all().map(i => i.json).filter(j => j && j.url);\nconst counts = { new: 0, modified: 0, deleted: 0, error: 0 };\nlet totalChunks = 0;\nlet totalTokens = 0;\nconst sampleUrls = [];\n\nfor (const page of items) {\n  const st = String(page.status || '').toLowerCase();\n  if (st in counts) counts[st] += 1;\n\n  if (st === 'new' || st === 'modified') {\n    const nChunks = Array.isArray(page.chunks) && page.chunks.length > 0 ? page.chunks.length : (page.markdown ? 1 : 0);\n    totalChunks += nChunks;\n    totalTokens += Number(page.estimatedTokens || 0);\n  }\n\n  if (sampleUrls.length < 10) {\n    sampleUrls.push(`• \\`${st.toUpperCase()}\\` ${page.url}`);\n  }\n}\n\nconst cfg = $('Workflow Configuration').first().json;\nconst lines = [\n  `*RAG Delta Sync Completed* — \\`${cfg.qdrantCollection}\\``,\n  `Site: ${cfg.targetSiteUrl}`,\n  `• *New:* ${counts.new} | *Modified:* ${counts.modified} | *Deleted:* ${counts.deleted} | *Errors:* ${counts.error}`,\n  `• *Chunks queued:* ${totalChunks} | *Est. tokens:* ${totalTokens.toLocaleString('en-US')}`,\n  '',\n  '*Sample changes:*',\n  ...sampleUrls\n];\n\nif (items.length > 10) {\n  lines.push(`_…and ${items.length - 10} more URLs._`);\n}\n\nreturn [{\n  json: {\n    counts,\n    totalItems: items.length,\n    totalChunks,\n    totalTokens,\n    slackMessage: lines.join('\\n')\n  }\n}];"
+      },
+      "id": "20000001-0000-4000-8000-000000000016",
+      "name": "Build Delta Sync Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1780,
+        -20
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "={{ $('Workflow Configuration').first().json.slackChannelId }}",
+          "mode": "id"
+        },
+        "text": "={{ $json.slackMessage }}",
+        "otherOptions": {}
+      },
+      "id": "20000001-0000-4000-8000-000000000017",
+      "name": "Send Sync Summary (Slack)",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        2060,
+        -20
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Format failed crawl URLs into a concise urgent Slack alert\nconst errors = $input.all().map(i => i.json).filter(Boolean);\nconst cfg = $('Workflow Configuration').first().json;\nconst lines = [\n  `:warning: *RAG Delta Crawler Errors (${errors.length})* — \\`${cfg.qdrantCollection}\\``,\n  ...errors.slice(0, 15).map(e => `• ${e.url || 'unknown'} (HTTP ${e.httpStatus ?? 'n/a'})${e.error ? ` — ${e.error}` : ''}`)\n];\nif (errors.length > 15) {\n  lines.push(`_…and ${errors.length - 15} more failed URLs._`);\n}\nreturn [{\n  json: {\n    errorCount: errors.length,\n    slackMessage: lines.join('\\n')\n  }\n}];"
+      },
+      "id": "20000001-0000-4000-8000-000000000018",
+      "name": "Format Crawl Error Alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1780,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "={{ $('Workflow Configuration').first().json.slackChannelId }}",
+          "mode": "id"
+        },
+        "text": "={{ $json.slackMessage }}",
+        "otherOptions": {}
+      },
+      "id": "20000001-0000-4000-8000-000000000019",
+      "name": "Send Crawl Error Alert (Slack)",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        2060,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "20000001-0000-4000-8000-000000000020",
+      "name": "When Chat Message Received",
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        1020
+      ]
+    },
+    {
+      "parameters": {
+        "options": {
+          "systemMessage": "You are a precise documentation assistant backed by an incrementally synced Qdrant knowledge base. Always call the `knowledge_base_search` tool before answering questions. Ground every statement strictly in the retrieved chunks; if the knowledge base does not contain the answer, say so clearly instead of guessing. Always cite the exact `sourceUrl` from the retrieved metadata for every fact or code snippet you reference."
+        }
+      },
+      "id": "20000001-0000-4000-8000-000000000021",
+      "name": "Documentation RAG Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [
+        560,
+        1020
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-4o-mini",
+          "mode": "list"
+        },
+        "options": {
+          "temperature": 0.2
+        }
+      },
+      "id": "20000001-0000-4000-8000-000000000022",
+      "name": "OpenAI Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        440,
+        1240
+      ]
+    },
+    {
+      "parameters": {
+        "contextWindowLength": 6
+      },
+      "id": "20000001-0000-4000-8000-000000000023",
+      "name": "Conversation Window Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        620,
+        1240
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "retrieve-as-tool",
+        "toolName": "knowledge_base_search",
+        "toolDescription": "Search synced documentation chunks in Qdrant. Always use this tool before answering and cite metadata.sourceUrl.",
+        "qdrantCollection": {
+          "__rl": true,
+          "value": "docs_knowledge_base",
+          "mode": "id"
+        },
+        "topK": 5,
+        "options": {}
+      },
+      "id": "20000001-0000-4000-8000-000000000024",
+      "name": "Qdrant Knowledge Base Tool",
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreQdrant",
+      "typeVersion": 1.1,
+      "position": [
+        840,
+        1180
+      ]
+    },
+    {
+      "parameters": {
+        "model": "text-embedding-3-small",
+        "options": {}
+      },
+      "id": "20000001-0000-4000-8000-000000000025",
+      "name": "OpenAI Embeddings (Query)",
+      "type": "@n8n/n8n-nodes-langchain.embeddingsOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        1080,
+        1280
+      ]
     }
   ],
   "connections": {
-    "Daily Schedule Trigger": {
+    "Daily Sync Schedule": {
       "main": [
         [
           {
-            "node": "Run RAG Delta Crawler (Apify Rust)",
+            "node": "Workflow Configuration",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Run RAG Delta Crawler (Apify Rust)": {
+    "Manual Sync Test": {
       "main": [
         [
           {
-            "node": "Is Deleted URL?",
+            "node": "Workflow Configuration",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Is Deleted URL?": {
+    "Workflow Configuration": {
       "main": [
         [
           {
-            "node": "Prepare Stale URLs for Vector DB Delete",
+            "node": "Run RAG Delta Crawler (Apify)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run RAG Delta Crawler (Apify)": {
+      "main": [
+        [
+          {
+            "node": "Has Delta Changes?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Delta Changes?": {
+      "main": [
+        [
+          {
+            "node": "Route by Delta Status",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Delta Sync Summary",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Prepare Chunks for Vector DB Upsert",
+            "node": "Skip Sync (All HTTP 304)",
             "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by Delta Status": {
+      "main": [
+        [
+          {
+            "node": "Prune Deleted URLs (Qdrant)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prune Old Vectors (Qdrant)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Restore Modified Page Data",
+            "type": "main",
+            "index": 1
+          }
+        ],
+        [
+          {
+            "node": "Prepare Chunks for Qdrant",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format Crawl Error Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prune Old Vectors (Qdrant)": {
+      "main": [
+        [
+          {
+            "node": "Restore Modified Page Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Restore Modified Page Data": {
+      "main": [
+        [
+          {
+            "node": "Prepare Chunks for Qdrant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Chunks for Qdrant": {
+      "main": [
+        [
+          {
+            "node": "Upsert Chunks to Qdrant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Embeddings (Sync)": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Upsert Chunks to Qdrant",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chunk Document Loader": {
+      "ai_document": [
+        [
+          {
+            "node": "Upsert Chunks to Qdrant",
+            "type": "ai_document",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chunk Text Splitter": {
+      "ai_textSplitter": [
+        [
+          {
+            "node": "Chunk Document Loader",
+            "type": "ai_textSplitter",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Delta Sync Summary": {
+      "main": [
+        [
+          {
+            "node": "Send Sync Summary (Slack)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Crawl Error Alert": {
+      "main": [
+        [
+          {
+            "node": "Send Crawl Error Alert (Slack)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When Chat Message Received": {
+      "main": [
+        [
+          {
+            "node": "Documentation RAG Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Documentation RAG Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Conversation Window Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "Documentation RAG Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qdrant Knowledge Base Tool": {
+      "ai_tool": [
+        [
+          {
+            "node": "Documentation RAG Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Embeddings (Query)": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Qdrant Knowledge Base Tool",
+            "type": "ai_embedding",
             "index": 0
           }
         ]
