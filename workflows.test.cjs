@@ -7,21 +7,34 @@ function params(flow, name) {
   return flow.nodes.find(n => n.name === name).parameters;
 }
 
-function items(rows) {
+function items(rows, mode = 'runOnceForAllItems') {
   const entries = rows.map(json => ({ json }));
-  return { first: () => entries[0], item: entries[0], all: () => entries };
+  if (mode === 'runOnceForEachItem') {
+    return {
+      item: entries[0],
+      first: () => { throw new Error("Can't use .first() in runOnceForEachItem mode"); },
+      all: () => { throw new Error("Can't use .all() in runOnceForEachItem mode"); },
+    };
+  }
+  return {
+    first: () => entries[0],
+    all: () => entries,
+    get item() { throw new Error("Can't use .item in runOnceForAllItems mode"); },
+  };
 }
 
 // Exercise the exported Code nodes without network calls. Offset-free test dates use BRT.
 function run(flow, name, rows, refs = {}) {
-  const lookup = key => items([refs[key]].flat());
+  const node = flow.nodes.find(n => n.name === name);
+  const mode = node.parameters.mode || 'runOnceForAllItems';
+  const lookup = key => items([refs[key]].flat(), mode);
   const clock = { fromISO: (date, options) => {
     assert.equal(options.zone, 'America/Sao_Paulo');
     const ms = Date.parse(date + (/(Z|[+-]\d\d:\d\d)$/.test(date) ? '' : '-03:00'));
     return { isValid: Number.isFinite(ms), toMillis: () => ms };
   }};
-  const fn = new Function('$input', '$', '$execution', '$runIndex', 'DateTime', params(flow, name).jsCode);
-  return fn(items(rows), lookup, { id: '42' }, 0, clock).map(item => item.json);
+  const fn = new Function('$input', '$', '$execution', '$runIndex', 'DateTime', node.parameters.jsCode);
+  return fn(items(rows, mode), lookup, { id: '42' }, 0, clock).map(item => item.json);
 }
 
 function targets(flow, name, index = 0) {
@@ -40,12 +53,22 @@ for (const flow of [rag, bids]) {
     }
     for (const node of flow.nodes) {
       assert.ok(!node.credentials);
-      if (node.parameters.jsCode) new Function(node.parameters.jsCode);
+      if (node.parameters.jsCode) {
+        new Function(node.parameters.jsCode);
+        const mode = node.parameters.mode || 'runOnceForAllItems';
+        if (mode === 'runOnceForAllItems') {
+          assert.doesNotMatch(node.parameters.jsCode, /\.item\b/, node.name);
+        }
+      }
+      if (node.type === 'n8n-nodes-base.httpRequest') {
+        assert.doesNotMatch(JSON.stringify(node.parameters), /\$\('Validate Page'\)\.item\b/, node.name);
+      }
       for (const [, ref] of JSON.stringify(node.parameters).matchAll(/\$\('([^']+)'\)/g))
         assert.ok(names.has(ref), ref);
     }
     const note = flow.nodes[0].parameters.content;
     assert.ok(note.split(/\s+/).length <= 300 && note.split(/\s+/).length >= 100);
+    assert.match(note, /https:\/\/apify\.com\/kanavra\//);
     assert.deepEqual(targets(flow, 'Replay Saved Dataset?'), ['Read Saved Dataset']);
     assert.equal(flow.nodes.find(n => n.name === 'Read Saved Dataset').alwaysOutputData, true);
   });
@@ -108,4 +131,18 @@ test('Bid scoring handles invalid output, deadlines, escaping and tracker IDs', 
   assert.throws(() => confirm('B'));
   assert.equal(confirm('A')[0].fitScore,91);
   assert.deepEqual(targets(bids,'One Tender at a Time'),['Check Tender IDs']);
+});
+
+test('Qdrant HTTP Request URLs strip trailing slashes from qdrantUrl', () => {
+  const qdrantNodes = ['Remove Deleted URL', 'Remove Prior Revisions', 'Write New Revision', 'Count Revision Points'];
+  const lookup = () => items([{ qdrantUrl: 'https://cluster.example.io///', qdrantCollection: 'demo' }]);
+  for (const name of qdrantNodes) {
+    const expr = params(rag, name).url;
+    assert.ok(expr.startsWith('={{ '), name);
+    const rendered = expr
+      .slice(1)
+      .replace(/\{\{([^}]+)\}\}/g, (_, js) => String(new Function('$', 'return (' + js + ')')(lookup)));
+    assert.match(rendered, /^https:\/\/cluster\.example\.io\/collections\/demo\//, name);
+    assert.doesNotMatch(rendered, /\/\/collections\//, name);
+  }
 });

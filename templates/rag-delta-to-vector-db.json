@@ -3,7 +3,7 @@
   "nodes": [
     {
       "parameters": {
-        "content": "### How it works\nDocumentation teams can refresh a search index daily at 04:00 São Paulo time or on demand. The Apify RAG Delta Crawler checks HTTP validators and Markdown hashes. Only changed text goes to OpenAI. Each page gets a fresh revision in Qdrant. The workflow checks the point count before removing earlier revisions. Explicit deletions remove that URL. Slack reports results after the loop. Use the separate chat trigger to ask for sources.\n\n### Setup\n1. Connect Apify Header Auth (Authorization set to Bearer plus your token) to both dataset requests. Connect OpenAI, Qdrant and Slack credentials wherever requested. Usage may incur charges.\n2. Create a dedicated Qdrant collection with 1536-dimensional cosine vectors and keyword indexes on `metadata.sourceUrl` and `metadata.revision`. Use the same cluster and collection in Workflow Configuration and the chat tool.\n3. Set a public site, unique state store and Slack channel. Start with a small sitemap. Run Manual Sync Test, inspect the report and ask about one indexed page.\n\n### Customization\nAdjust page limits and path filters before seeding. Avoid concurrent syncs. See section 1 for recovery.",
+        "content": "### How it works\nDocumentation teams can refresh a search index daily at 04:00 São Paulo time or on demand. The Apify RAG Delta Crawler checks HTTP validators and Markdown hashes. Only changed text goes to OpenAI. Each page gets a fresh revision in Qdrant. The workflow checks the point count before removing earlier revisions. Explicit deletions remove that URL. Slack reports results after the loop. Use the separate chat trigger to ask for sources.\n\n### Setup\n1. Connect Apify Header Auth (Authorization set to Bearer plus your token) to both dataset requests (Actor: https://apify.com/kanavra/rag-delta-crawler). Connect OpenAI, Qdrant and Slack credentials wherever requested. Usage may incur charges.\n2. Create a dedicated Qdrant collection with 1536-dimensional cosine vectors and keyword indexes on `metadata.sourceUrl` and `metadata.revision`. Use the same cluster and collection in Workflow Configuration and the chat tool.\n3. Set a public site, unique state store and Slack channel. Start with a small sitemap. Run Manual Sync Test, inspect the report and ask about one indexed page.\n\n### Customization\nAdjust page limits and path filters before seeding. Avoid concurrent syncs. See section 1 for recovery.",
         "height": 1190,
         "width": 600,
         "color": 1
@@ -301,12 +301,12 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "={{ $('Workflow Configuration').first().json.qdrantUrl }}/collections/{{ $('Workflow Configuration').first().json.qdrantCollection }}/points/delete?wait=true",
+        "url": "={{ String($('Workflow Configuration').first().json.qdrantUrl ?? '').replace(/\\/+$/, '') }}/collections/{{ $('Workflow Configuration').first().json.qdrantCollection }}/points/delete?wait=true",
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "qdrantApi",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({filter:{must:[{key:'metadata.sourceUrl',match:{value:$('Validate Page').item.json.url}}]}}) }}",
+        "jsonBody": "={{ JSON.stringify({filter:{must:[{key:'metadata.sourceUrl',match:{value:$('Validate Page').first().json.url}}]}}) }}",
         "options": {
           "timeout": 60000
         }
@@ -326,12 +326,12 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "={{ $('Workflow Configuration').first().json.qdrantUrl }}/collections/{{ $('Workflow Configuration').first().json.qdrantCollection }}/points/delete?wait=true",
+        "url": "={{ String($('Workflow Configuration').first().json.qdrantUrl ?? '').replace(/\\/+$/, '') }}/collections/{{ $('Workflow Configuration').first().json.qdrantCollection }}/points/delete?wait=true",
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "qdrantApi",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({filter:{must:[{key:'metadata.sourceUrl',match:{value:$('Validate Page').item.json.url}}],must_not:[{key:'metadata.revision',match:{value:$('Validate Page').item.json.revision}}]}}) }}",
+        "jsonBody": "={{ JSON.stringify({filter:{must:[{key:'metadata.sourceUrl',match:{value:$('Validate Page').first().json.url}}],must_not:[{key:'metadata.revision',match:{value:$('Validate Page').first().json.revision}}]}}) }}",
         "options": {
           "timeout": 60000
         }
@@ -350,7 +350,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const page = $('Validate Page').item.json;\nif ($('Write New Revision').item.json.result?.status !== 'completed' ||\n    $input.first().json.result?.count !== page.chunks.length)\n  throw Error('Revision not verified. Old points retained for ' + page.url);\nreturn [{ json: { url: page.url, revision: page.revision } }];"
+        "jsCode": "const page = $('Validate Page').first().json;\nif ($('Write New Revision').first().json.result?.status !== 'completed' ||\n    $input.first().json.result?.count !== page.chunks.length)\n  throw Error('Revision not verified. Old points retained for ' + page.url);\nreturn [{ json: { url: page.url, revision: page.revision } }];"
       },
       "id": "d0767b9d-cff4-46cb-a2a2-966a4ab97a9c",
       "name": "Verify Revision",
@@ -377,7 +377,7 @@
     {
       "parameters": {
         "method": "PUT",
-        "url": "={{ $('Workflow Configuration').first().json.qdrantUrl }}/collections/{{ $('Workflow Configuration').first().json.qdrantCollection }}/points?wait=true",
+        "url": "={{ String($('Workflow Configuration').first().json.qdrantUrl ?? '').replace(/\\/+$/, '') }}/collections/{{ $('Workflow Configuration').first().json.qdrantCollection }}/points?wait=true",
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "qdrantApi",
         "sendBody": true,
@@ -426,7 +426,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const page = $('Validate Page').item.json;\nconst vectors = $input.first().json.data;\nif (!Array.isArray(vectors) || vectors.length !== page.chunks.length) throw Error('Incomplete embedding response');\nconst byIndex = new Map(vectors.map(v => [v.index, v.embedding]));\n// Generate IDs once so HTTP retries replace the same points.\nfunction pointId() {\n  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {\n    const n = Math.floor(Math.random() * 16);\n    return (c === 'x' ? n : (n & 3) | 8).toString(16);\n  });\n}\nconst points = page.chunks.map((chunk, index) => {\n  const vector = byIndex.get(index);\n  if (!Array.isArray(vector) || vector.length !== 1536 || !vector.every(Number.isFinite))\n    throw Error('Invalid embedding at index ' + index);\n  const metadata = { sourceUrl: page.url, revision: page.revision, title: page.title,\n    heading: chunk.heading || '', documentId: page.url + '#chunk-' + index, contentSha256: page.contentSha256 };\n  return { id: pointId(), vector, payload: { content: chunk.text, metadata } };\n});\nreturn [{ json: { points } }];"
+        "jsCode": "const page = $('Validate Page').first().json;\nconst vectors = $input.first().json.data;\nif (!Array.isArray(vectors) || vectors.length !== page.chunks.length) throw Error('Incomplete embedding response');\nconst byIndex = new Map(vectors.map(v => [v.index, v.embedding]));\n// Generate IDs once so HTTP retries replace the same points.\nfunction pointId() {\n  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {\n    const n = Math.floor(Math.random() * 16);\n    return (c === 'x' ? n : (n & 3) | 8).toString(16);\n  });\n}\nconst points = page.chunks.map((chunk, index) => {\n  const vector = byIndex.get(index);\n  if (!Array.isArray(vector) || vector.length !== 1536 || !vector.every(Number.isFinite))\n    throw Error('Invalid embedding at index ' + index);\n  const metadata = { sourceUrl: page.url, revision: page.revision, title: page.title,\n    heading: chunk.heading || '', documentId: page.url + '#chunk-' + index, contentSha256: page.contentSha256 };\n  return { id: pointId(), vector, payload: { content: chunk.text, metadata } };\n});\nreturn [{ json: { points } }];"
       },
       "id": "d6a58b21-0c3e-405c-8ce3-564fbe33149f",
       "name": "Build Revision Points",
@@ -440,12 +440,12 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "={{ $('Workflow Configuration').first().json.qdrantUrl }}/collections/{{ $('Workflow Configuration').first().json.qdrantCollection }}/points/count",
+        "url": "={{ String($('Workflow Configuration').first().json.qdrantUrl ?? '').replace(/\\/+$/, '') }}/collections/{{ $('Workflow Configuration').first().json.qdrantCollection }}/points/count",
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "qdrantApi",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({exact:true,filter:{must:[{key:'metadata.sourceUrl',match:{value:$('Validate Page').item.json.url}},{key:'metadata.revision',match:{value:$('Validate Page').item.json.revision}}]}}) }}",
+        "jsonBody": "={{ JSON.stringify({exact:true,filter:{must:[{key:'metadata.sourceUrl',match:{value:$('Validate Page').first().json.url}},{key:'metadata.revision',match:{value:$('Validate Page').first().json.revision}}]}}) }}",
         "options": {
           "timeout": 60000
         }
@@ -497,7 +497,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const page = $('Validate Page').item.json;\nif ($input.first().json.result?.status !== 'completed') throw Error('Cleanup not confirmed for ' + page.url);\nreturn [{ json: { url: page.url, status: page.status, count: page.chunks?.length ?? 0 } }];"
+        "jsCode": "const page = $('Validate Page').first().json;\nif ($input.first().json.result?.status !== 'completed') throw Error('Cleanup not confirmed for ' + page.url);\nreturn [{ json: { url: page.url, status: page.status, count: page.chunks?.length ?? 0 } }];"
       },
       "id": "b4dacb75-09aa-4c76-aae0-236b1ab69ae8",
       "name": "Confirm Cleanup",
@@ -617,7 +617,7 @@
           "conditions": [
             {
               "id": "5639d493-c786-459d-b38f-bf19791fe537",
-              "leftValue": "={{ !!$json.replayDatasetId.trim() }}",
+              "leftValue": "={{ !!String($json.replayDatasetId ?? '').trim() }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -641,7 +641,7 @@
     },
     {
       "parameters": {
-        "url": "=https://api.apify.com/v2/datasets/{{ encodeURIComponent($json.replayDatasetId.trim()) }}/items?format=json",
+        "url": "=https://api.apify.com/v2/datasets/{{ encodeURIComponent(String($json.replayDatasetId ?? '').trim()) }}/items?format=json",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "options": {
