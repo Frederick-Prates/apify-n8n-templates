@@ -1,4 +1,4 @@
-﻿const { test } = require('node:test');
+const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const rag = require('./templates/rag-delta-to-vector-db.json');
 const bids = require('./templates/pncp-daily-alerts-telegram.json');
