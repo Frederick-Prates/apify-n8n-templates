@@ -306,7 +306,7 @@
         "nodeCredentialType": "qdrantApi",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({filter:{must:[{key:'metadata.sourceUrl',match:{value:$('Validate Page').first().json.url}}]}}) }}",
+        "jsonBody": "={{ JSON.stringify({ filter: { must: [{ key: 'metadata.sourceUrl', match: { value: $('Validate Page').first().json.url } }] } }) }}",
         "options": {
           "timeout": 60000
         }
@@ -331,7 +331,7 @@
         "nodeCredentialType": "qdrantApi",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({filter:{must:[{key:'metadata.sourceUrl',match:{value:$('Validate Page').first().json.url}}],must_not:[{key:'metadata.revision',match:{value:$('Validate Page').first().json.revision}}]}}) }}",
+        "jsonBody": "={{ JSON.stringify({ filter: { must: [{ key: 'metadata.sourceUrl', match: { value: $('Validate Page').first().json.url } }], must_not: [{ key: 'metadata.revision', match: { value: $('Validate Page').first().json.revision } }] } }) }}",
         "options": {
           "timeout": 60000
         }
@@ -445,7 +445,7 @@
         "nodeCredentialType": "qdrantApi",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({exact:true,filter:{must:[{key:'metadata.sourceUrl',match:{value:$('Validate Page').first().json.url}},{key:'metadata.revision',match:{value:$('Validate Page').first().json.revision}}]}}) }}",
+        "jsonBody": "={{ JSON.stringify({ exact: true, filter: { must: [{ key: 'metadata.sourceUrl', match: { value: $('Validate Page').first().json.url } }, { key: 'metadata.revision', match: { value: $('Validate Page').first().json.revision } }] } }) }}",
         "options": {
           "timeout": 60000
         }
@@ -530,7 +530,7 @@
       "id": "20000001-0000-4000-8000-000000000021",
       "name": "Documentation RAG Agent",
       "type": "@n8n/n8n-nodes-langchain.agent",
-      "typeVersion": 1.7,
+      "typeVersion": 3.1,
       "position": [
         560,
         1120

@@ -78,6 +78,16 @@ const url = 'https://example.org/doc';
 const page = { url, status: 'modified', chunks: [{ text: 'A' }, { text: 'B' }] };
 const validate = data => run(rag, 'Validate Page', [data])[0];
 
+test('RAG uses a supported AI Agent and complete n8n request body expressions', () => {
+  const agent = rag.nodes.find(n => n.type === '@n8n/n8n-nodes-langchain.agent');
+  assert.ok(agent.typeVersion >= 2, 'n8n 3 removed AI Agent v1');
+  for (const { name, parameters: { jsonBody } } of rag.nodes) {
+    if (!jsonBody?.startsWith('={{')) continue;
+    // n8n stops at the first closing delimiter, even inside a nested object literal.
+    assert.equal(jsonBody.indexOf('}}'), jsonBody.length - 2, name);
+  }
+});
+
 test('Invalid changes preserve points and deletion has a separate path', () => {
   for (const data of [{ ...page, chunks: [] }, { ...page, chunks: [{}] }, { ...page, status: 'error' }])
     assert.equal(validate(data).status, 'skipped');
